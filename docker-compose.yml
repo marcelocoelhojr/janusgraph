@@ -1,0 +1,38 @@
+version: "3.8"
+
+services:
+  janusgraph:
+    image: janusgraph/janusgraph:0.6.3
+    container_name: janusgraph
+    environment:
+      - JANUS_PROPS_TEMPLATE=inmemory
+    ports:
+      - "8182:8182"
+
+  app:
+    build:
+      context: ./laravel-app
+      dockerfile: Dockerfile
+    container_name: laravel-app
+    working_dir: /var/www/html
+    volumes:
+      - ./laravel-app:/var/www/html
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=1
+      - GREMLIN_SERVER_URL=http://janusgraph:8182/gremlin
+    depends_on:
+      - janusgraph
+    ports:
+      - "9000:9000"
+
+  nginx:
+    image: nginx:alpine
+    container_name: laravel-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./laravel-app:/var/www/html
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - app
