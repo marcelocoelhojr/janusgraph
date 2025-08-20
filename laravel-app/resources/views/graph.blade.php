@@ -22,6 +22,13 @@
 		<input id="edgeLabel" placeholder="Rótulo da aresta (knows)" />
 		<button onclick="addEdge()">Adicionar Aresta</button>
 		<button onclick="loadGraph()">Recarregar</button>
+		<span style="margin-left:12px"></span>
+		<input id="searchTerm" placeholder="Buscar pessoa (substring)" />
+		<button onclick="searchPersons()">Buscar</button>
+		<input id="neighborsName" placeholder="Vizinhos de (nome)" />
+		<input id="neighborsDepth" type="number" min="1" max="5" value="1" style="width:70px" />
+		<button onclick="neighbors()">Vizinhos</button>
+		<button onclick="clearHighlights()">Limpar</button>
 	</div>
 	<div id="cy"></div>
 
@@ -52,7 +59,8 @@
 				elements,
 				style: [
 					{ selector: 'node', style: { 'background-color': '#4f46e5', 'label': 'data(label)' } },
-					{ selector: 'edge', style: { 'line-color': '#64748b', 'target-arrow-color': '#64748b', 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'label': 'data(label)' } }
+					{ selector: 'edge', style: { 'line-color': '#64748b', 'target-arrow-color': '#64748b', 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'label': 'data(label)' } },
+					{ selector: 'node.highlight', style: { 'background-color': '#f59e0b', 'border-color': '#111827', 'border-width': 2, 'width': 28, 'height': 28, 'z-index': 9999 } }
 				],
 				layout: { name: 'cose', animate: true }
 			});
@@ -75,6 +83,49 @@
 			elements.push({ data: { id: String(e.id), source: String(e.out), target: String(e.in), label: e.label } });
 		}
 		render(elements);
+	}
+
+	function clearHighlights() {
+		if (!cy) return;
+		cy.nodes().removeClass('highlight');
+	}
+
+	async function searchPersons() {
+		const term = document.getElementById('searchTerm').value.trim();
+		if (!term) return alert('Informe um termo para buscar');
+		const res = await api(`/graph/search?name=${encodeURIComponent(term)}`);
+		const data = await res.json();
+		if (!cy) await loadGraph();
+		clearHighlights();
+		const ids = (data.persons || []).map(p => String(p.id));
+		for (const id of ids) {
+			const el = cy.getElementById(id);
+			if (el && el.nonempty()) el.addClass('highlight');
+		}
+		const highlighted = cy.nodes('.highlight');
+		if (highlighted.nonempty()) {
+			cy.fit(highlighted, 50);
+		}
+	}
+
+	async function neighbors() {
+		const name = document.getElementById('neighborsName').value.trim();
+		const depthRaw = document.getElementById('neighborsDepth').value;
+		const depth = Math.max(1, Math.min(5, parseInt(depthRaw || '1', 10)));
+		if (!name) return alert('Informe o nome base para vizinhança');
+		const res = await api(`/graph/neighbors?name=${encodeURIComponent(name)}&depth=${depth}`);
+		const data = await res.json();
+		if (!cy) await loadGraph();
+		clearHighlights();
+		const ids = (data.neighbors || []).map(n => String(n.id));
+		for (const id of ids) {
+			const el = cy.getElementById(id);
+			if (el && el.nonempty()) el.addClass('highlight');
+		}
+		const highlighted = cy.nodes('.highlight');
+		if (highlighted.nonempty()) {
+			cy.fit(highlighted, 50);
+		}
 	}
 
 	loadGraph();

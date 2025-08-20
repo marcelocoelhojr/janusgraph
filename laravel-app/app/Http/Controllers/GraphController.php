@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\GremlinClient;
 use Illuminate\Http\Request;
 
+
 class GraphController extends Controller
 {
     public function __construct(private GremlinClient $gremlin) {}
@@ -34,7 +35,7 @@ class GraphController extends Controller
         ]);
 
         $name = addslashes($validated['name']);
-        $query = "g.addV('person').property('name', '$name')";
+        $query = "g.addV('person').property('name', '$name').property('city', 'Belo Horizonte')";
 
         $result = $this->gremlin->run($query);
 
@@ -82,11 +83,9 @@ class GraphController extends Controller
     private function unwrap($value)
     {
         if (is_array($value)) {
-            // GraphSON como ['g:List', [ ... ]]
             if (isset($value[0]) && $value[0] === 'g:List' && isset($value[1]) && is_array($value[1])) {
                 return array_map(fn($v) => $this->unwrap($v), $value[1]);
             }
-            // GraphSON como {'@type':'g:List','@value':[ ... ]}
             if (isset($value['@type'], $value['@value'])) {
                 if ($value['@type'] === 'g:List') {
                     return array_map(fn($v) => $this->unwrap($v), $value['@value']);
@@ -106,7 +105,7 @@ class GraphController extends Controller
                 }
                 return $this->unwrap($value['@value']);
             }
-            // Lista simples
+
             return array_map(fn($v) => $this->unwrap($v), $value);
         }
         return $value;
@@ -130,7 +129,7 @@ class GraphController extends Controller
         if (isset($edgesList['error'])) {
             $edgesList = [];
         }
-       
+
 
         $nodes = array_map(function ($n) {
             if (isset($n['name']) && is_array($n['name'])) {
@@ -147,11 +146,10 @@ class GraphController extends Controller
         }, is_array($nodesList) ? $nodesList : []);
 
         $edges = array_map(function ($e) {
-            // id de aresta pode vir como relationId já normalizado
             if (isset($e['id']) && !is_string($e['id'])) {
                 $e['id'] = (string) $e['id'];
             }
-            foreach (['out','in'] as $k) {
+            foreach (['out', 'in'] as $k) {
                 if (isset($e[$k]) && !is_string($e[$k])) {
                     $e[$k] = (string) $e[$k];
                 }
@@ -163,5 +161,107 @@ class GraphController extends Controller
             'nodes' => $nodes,
             'edges' => $edges
         ]);
+    }
+
+    public function search(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|min:1',
+        ]);
+
+        $term = strtolower($validated['name']);
+
+        $query = "g.V().hasLabel('person').project('id','name').by(id()).by(values('name').fold())";
+        $raw = $this->gremlin->run($query);
+        $list = $this->unwrap($raw);
+
+        $persons = array_values(array_filter(array_map(function ($n) use ($term) {
+            if (!is_array($n)) return null;
+            $name = $n['name'] ?? null;
+            if (is_array($name)) {
+                $name = $name[0] ?? null;
+            }
+            if (!is_string($name)) return null;
+            if (stripos($name, $term) === false) return null;
+            $id = $n['id'] ?? null;
+            if (!is_string($id)) {
+                $id = is_scalar($id) ? (string) $id : null;
+            }
+            return ['id' => $id, 'name' => $name];
+        }, is_array($list) ? $list : [])));
+
+        return response()->json(['persons' => $persons]);
+    }
+
+    public function neighbors(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|min:1',
+            'depth' => 'sometimes|integer|min:1|max:5',
+        ]);
+
+        $name = addslashes($validated['name']);
+        $depth = (int)($validated['depth'] ?? 1);
+
+        if ($depth < 1) {
+            $depth = 1;
+        }
+        if ($depth > 5) {
+            $depth = 5;
+        }
+
+        if ($depth === 1) {
+            $query = "g.V().has('person','name','$name').both().dedup().project('id','label','name').by(id()).by(label()).by(values('name').fold())";
+        } else {
+            $query = "g.V().has('person','name','$name').repeat(both()).times($depth).dedup().project('id','label','name').by(id()).by(label()).by(values('name').fold())";
+        }
+
+        $raw = $this->gremlin->run($query);
+        $list = $this->unwrap($raw);
+
+        $nodes = array_values(array_filter(array_map(function ($n) use ($name) {
+            if (!is_array($n)) return null;
+            if (isset($n['name']) && is_array($n['name'])) {
+                $n['name'] = $n['name'][0] ?? null;
+            }
+            if (isset($n['id']) && !is_string($n['id'])) {
+                $n['id'] = (string) $n['id'];
+            }
+            if (!isset($n['label']) && isset($n['name'])) {
+                $n['label'] = $n['name'];
+            }
+
+            if (isset($n['name']) && is_string($n['name']) && $n['name'] === $name) {
+                return null;
+            }
+            return $n;
+        }, is_array($list) ? $list : [])));
+
+        return response()->json([
+            'neighbors' => $nodes,
+            'depth' => $depth,
+        ]);
+    }
+
+    public function graphson(Request $request)
+    {
+        $validated = $request->validate([
+            'q' => 'sometimes|string|min:1',
+        ]);
+
+        $query = $validated['q'] ?? 'g.V().project("vertex", "edges")
+  .by(valueMap(true))
+  .by(bothE().elementMap().fold())
+';
+
+        try {
+            $result = $this->gremlin->run($query);
+            return response()->json($result);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'error' => true,
+                'message' => $e->getMessage(),
+            ], 500);
+        }
     }
 }

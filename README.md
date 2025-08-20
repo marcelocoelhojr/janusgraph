@@ -49,6 +49,9 @@ Base: `http://localhost:8080/api`
 - `POST /graph/edge` — Cria uma aresta entre duas pessoas
   - Body JSON: `{ "from": "Alice", "to": "Bob", "label": "knows" }` (label opcional)
 - `GET /graph` — Retorna o grafo atual normalizado em `{ nodes, edges }`
+- `GET /graph/search?name=ali` — Busca pessoas por substring (case-insensitive)
+- `GET /graph/neighbors?name=alice&depth=1` — Vizinhos de `alice` (1 a 5 saltos)
+- `GET /graph/graphson?q=g.V().valueMap(true)` — Retorna a resposta bruta do Gremlin Server (GraphSON)
 
 ### Exemplos (curl)
 ```bash
@@ -70,6 +73,15 @@ curl -X POST http://localhost:8080/api/graph/edge \
 
 # Obter grafo
 curl http://localhost:8080/api/graph
+
+# Buscar por substring (ex.: "ali")
+curl "http://localhost:8080/api/graph/search?name=ali"
+
+# Vizinhos em 2 saltos a partir de "Alice"
+curl "http://localhost:8080/api/graph/neighbors?name=Alice&depth=2"
+
+# GraphSON bruto (consulta customizada)
+curl "http://localhost:8080/api/graph/graphson?q=$(python3 - <<'PY'\nimport urllib.parse as u; print(u.quote("g.V().limit(5).valueMap(true)"))\nPY)"
 ```
 
 ---
@@ -131,7 +143,5 @@ ATENÇÃO: Fora do Docker, a variável `GREMLIN_SERVER_URL` deve apontar para se
 
 ---
 
-## Licença
-Defina a licença do projeto (por exemplo, MIT) conforme a sua preferência.
 
 
